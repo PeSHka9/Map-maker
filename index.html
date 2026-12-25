@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Musket & Blackpowder — FPS</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: system-ui, -apple-system, sans-serif; }
+    #game-container { position: relative; width: 100%; height: 100%; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Crosshair */
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 18px; height: 18px; pointer-events: none; z-index: 10;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(255,255,255,0.85);
+    }
+    #crosshair::before { width: 2px; height: 100%; left: 50%; transform: translateX(-50%); }
+    #crosshair::after { height: 2px; width: 100%; top: 50%; transform: translateY(-50%); }
+
+    /* HUD */
+    #hud {
+      position: absolute; inset: 0; pointer-events: none; z-index: 20;
+      color: #e8e0d0; text-shadow: 0 1px 3px #000;
+    }
+    #top-bar {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      font-size: 14px;
+    }
+    #ammo {
+      font-size: 22px; font-weight: 700; letter-spacing: 1px;
+    }
+    #ammo .empty { color: #c44; }
+    #status { text-align: right; }
+    #reload-bar-wrap {
+      position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+      width: 200px; height: 8px; background: rgba(0,0,0,0.5); border-radius: 4px;
+      display: none; overflow: hidden;
+    }
+    #reload-bar {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #8b5a2b, #d4a574);
+      transition: width 0.05s linear;
+    }
+    #message {
+      position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 20px; font-weight: 600; text-align: center; opacity: 0;
+      transition: opacity 0.3s; pointer-events: none;
+    }
+    #message.show { opacity: 1; }
+
+    /* Mobile controls */
+    #mobile-ui {
+      position: absolute; inset: 0; z-index: 30; pointer-events: none;
+      display: none;
+    }
+    #mobile-ui.active { display: block; }
+    .joy-base {
+      position: absolute; width: 110px; height: 110px; border-radius: 50%;
+      background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.25);
+      pointer-events: auto;
+    }
+    #joy-move { bottom: 30px; left: 30px; }
+    #joy-look { bottom: 30px; right: 30px; }
+    .joy-stick {
+      position: absolute; width: 48px; height: 48px; border-radius: 50%;
+      background: rgba(255,255,255,0.45); top: 50%; left: 50%;
+      transform: translate(-50%, -50%); pointer-events: none;
+    }
+    .btn {
+      position: absolute; width: 64px; height: 64px; border-radius: 50%;
+      background: rgba(139, 90, 43, 0.7); border: 2px solid rgba(212, 165, 116, 0.8);
+      color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center;
+      justify-content: center; pointer-events: auto; user-select: none;
+      text-align: center; line-height: 1.1;
+    }
+    #btn-shoot { bottom: 160px; right: 40px; width: 72px; height: 72px; background: rgba(120,40,30,0.75); }
+    #btn-reload { bottom: 160px; left: 40px; }
+    #btn-bayonet { bottom: 240px; right: 50px; font-size: 12px; }
+    #btn-ads { bottom: 240px; left: 50px; font-size: 12px; }
+
+    /* Start screen */
+    #start-screen {
+      position: absolute; inset: 0; z-index: 100; background: #1a120a;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #e8e0d0; text-align: center; padding: 20px;
+    }
+    #start-screen h1 {
+      font-size: clamp(28px, 8vw, 48px); margin-bottom: 8px;
+      color: #d4a574; letter-spacing: 2px;
+    }
+    #start-screen p { max-width: 420px; margin: 8px 0; opacity: 0.85; font-size: 15px; line-height: 1.45; }
+    #start-screen .controls-hint {
+      margin-top: 18px; font-size: 13px; opacity: 0.7; line-height: 1.6;
+    }
+    #btn-start {
+      margin-top: 28px; padding: 14px 42px; font-size: 18px; font-weight: 700;
+      background: #8b5a2b; color: #fff; border: none; border-radius: 8px;
+      cursor: pointer; letter-spacing: 1px;
+    }
+    #btn-start:active { transform: scale(0.97); }
+
+    /* Game over */
+    #gameover {
+      position: absolute; inset: 0; z-index: 90; background: rgba(20,10,5,0.92);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      color: #e8e0d0; text-align: center;
+    }
+    #gameover h2 { font-size: 36px; color: #c44; margin-bottom: 12px; }
+    #gameover button {
+      margin-top: 20px; padding: 12px 32px; font-size: 16px; background: #8b5a2b;
+      color: #fff; border: none; border-radius: 6px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <div id="crosshair"></div>
+    <div id="hud">
+      <div id="top-bar">
+        <div id="ammo">● ЗАРЯЖЕН</div>
+        <div id="status">
+          <div>Убито: <span id="kills">0</span></div>
+          <div>Волна: <span id="wave">1</span></div>
+          <div id="hp-text">HP: 100</div>
+        </div>
+      </div>
+      <div id="reload-bar-wrap"><div id="reload-bar"></div></div>
+      <div id="message"></div>
+    </div>
+
+    <div id="mobile-ui">
+      <div class="joy-base" id="joy-move"><div class="joy-stick" id="stick-move"></div></div>
+      <div class="joy-base" id="joy-look"><div class="joy-stick" id="stick-look"></div></div>
+      <div class="btn" id="btn-shoot">ОГОНЬ</div>
+      <div class="btn" id="btn-reload">ПЕРЕЗАРЯД</div>
+      <div class="btn" id="btn-bayonet">ШТЫК</div>
+      <div class="btn" id="btn-ads">ПРИЦЕЛ</div>
+    </div>
+
+    <div id="start-screen">
+      <h1>MUSKET &amp; BLACKPOWDER</h1>
+      <p>От первого лица. Мушкет времён Наполеона. Медленная перезарядка. Штык. Зомби.</p>
+      <p>В духе <em>Guts &amp; Blackpowder</em> — точный выстрел, долгое заряжание, ближний бой штыком.</p>
+      <div class="controls-hint">
+        <strong>ПК:</strong> WASD — ходьба · Мышь — взгляд · ЛКМ — выстрел · R — перезарядка<br>
+        ПКМ / F — прицел · X / Q — штык · Пробел — прыжок<br>
+        <strong>Телефон:</strong> левый стик — ходьба · правый — взгляд · кнопки — огонь / перезаряд / штык / прицел
+      </div>
+      <button id="btn-start">НАЧАТЬ</button>
+    </div>
+
+    <div id="gameover">
+      <h2>ПАЛ В БОЮ</h2>
+      <p>Убито зомби: <span id="final-kills">0</span></p>
+      <p>Волна: <span id="final-wave">1</span></p>
+      <button id="btn-restart">СНОВА</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ---------- Config ----------
+    const RELOAD_TIME = 8.5;          // seconds (close to G&B ~10s, a bit faster for fun)
+    const MUSKET_DAMAGE = 120;
+    const BAYONET_DAMAGE = 55;
+    const PLAYER_SPEED = 4.2;
+    const PLAYER_HP = 100;
+    const ZOMBIE_SPEED_BASE = 1.6;
+    const ZOMBIE_HP = 100;
+    const SPAWN_DIST = 28;
+
+    // ---------- State ----------
+    let scene, camera, renderer, clock;
+    let player = { hp: PLAYER_HP, kills: 0, wave: 1, velocity: new THREE.Vector3(), onGround: true };
+    let loaded = true;
+    let reloading = false;
+    let reloadProgress = 0;
+    let bayonetMode = false;
+    let ads = false;
+    let gameRunning = false;
+    let zombies = [];
+    let bullets = [];
+    let keys = {};
+    let mouse = { dx: 0, dy: 0 };
+    let yaw = 0, pitch = 0;
+    let isMobile = false;
+    let moveInput = { x: 0, z: 0 };
+    let lookInput = { x: 0, y: 0 };
+    let shootHeld = false;
+    let lastBayonetSwing = 0;
+    let musketMesh, bayonetMesh;
+    let ground, fog;
+    let spawnTimer = 0;
+    let zombiesThisWave = 0;
+    let zombiesToSpawn = 6;
+
+    // DOM
+    const ammoEl = document.getElementById('ammo');
+    const killsEl = document.getElementById('kills');
+    const waveEl = document.getElementById('wave');
+    const hpEl = document.getElementById('hp-text');
+    const reloadWrap = document.getElementById('reload-bar-wrap');
+    const reloadBar = document.getElementById('reload-bar');
+    const messageEl = document.getElementById('message');
+    const mobileUI = document.getElementById('mobile-ui');
+    const startScreen = document.getElementById('start-screen');
+    const gameoverEl = document.getElementById('gameover');
+
+    // ---------- Detect mobile ----------
+    function detectMobile() {
+      isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 900;
+      if (isMobile) mobileUI.classList.add('active');
+    }
+
+    // ---------- Init ----------
+    function init() {
+      detectMobile();
+      clock = new THREE.Clock();
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1a1510);
+      scene.fog = new THREE.FogExp2(0x1a1510, 0.028);
+
+      camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 200);
+      camera.position.set(0, 1.6, 0);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      document.getElementById('game-container').appendChild(renderer.domElement);
+
+      // Lights
+      const ambient = new THREE.AmbientLight(0x4a4035, 0.6);
+      scene.add(ambient);
+      const dir = new THREE.DirectionalLight(0xffe8c0, 0.9);
+      dir.position.set(20, 40, 10);
+      dir.castShadow = true;
+      dir.shadow.mapSize.set(1024, 1024);
+      scene.add(dir);
+      const hemi = new THREE.HemisphereLight(0x6a5a4a, 0x2a2018, 0.4);
+      scene.add(hemi);
+
+      // Ground
+      const groundGeo = new THREE.PlaneGeometry(120, 120);
+      const groundMat = new THREE.MeshStandardMaterial({ color: 0x3a3228, roughness: 0.95, metalness: 0.05 });
+      ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Simple ruins / props
+      addProps();
+
+      // Musket (first person view model)
+      createMusket();
+
+      // Events
+      window.addEventListener('resize', onResize);
+      window.addEventListener('keydown', e => { keys[e.code] = true; if (gameRunning) handleKey(e); });
+      window.addEventListener('keyup', e => { keys[e.code] = false; });
+      renderer.domElement.addEventListener('mousedown', onMouseDown);
+      renderer.domElement.addEventListener('mouseup', onMouseUp);
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('pointerlockchange', () => {});
+
+      setupMobileControls();
+
+      document.getElementById('btn-start').addEventListener('click', startGame);
+      document.getElementById('btn-restart').addEventListener('click', () => {
+        gameoverEl.style.display = 'none';
+        resetGame();
+        startGame();
+      });
+
+      animate();
+    }
+
+    function addProps() {
+      const boxMat = new THREE.MeshStandardMaterial({ color: 0x4a4035 });
+      for (let i = 0; i < 18; i++) {
+        const s = 1.2 + Math.random() * 2.5;
+        const box = new THREE.Mesh(new THREE.BoxGeometry(s, s * (0.6 + Math.random()), s), boxMat);
+        const a = Math.random() * Math.PI * 2;
+        const r = 8 + Math.random() * 40;
+        box.position.set(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
+        box.rotation.y = Math.random() * Math.PI;
+        box.castShadow = true;
+        box.receiveShadow = true;
+        scene.add(box);
+      }
+      // Simple trees as cylinders
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a2018 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x2d3a28 });
+      for (let i = 0; i < 12; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 15 + Math.random() * 35;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 3.5, 6), trunkMat);
+        trunk.position.set(Math.cos(a) * r, 1.75, Math.sin(a) * r);
+        trunk.castShadow = true;
+        scene.add(trunk);
+        const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.8, 6, 5), leafMat);
+        leaves.position.copy(trunk.position).y += 2.8;
+        scene.add(leaves);
+      }
+    }
+
+    function createMusket() {
+      const group = new THREE.Group();
+      // Stock
+      const stock = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.12, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a1e })
+      );
+      stock.position.set(0.18, -0.18, -0.35);
+      group.add(stock);
+      // Barrel
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.03, 1.1, 8),
+        new THREE.MeshStandardMaterial({ color: 0x2a2a2a, metalness: 0.7, roughness: 0.4 })
+      );
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0.18, -0.12, -0.85);
+      group.add(barrel);
+      // Bayonet
+      bayonetMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.015, 0.015, 0.45),
+        new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.9, roughness: 0.3 })
+      );
+      bayonetMesh.position.set(0.18, -0.12, -1.55);
+      bayonetMesh.visible = false;
+      group.add(bayonetMesh);
+
+      group.position.set(0.25, -0.25, -0.4);
+      camera.add(group);
+      scene.add(camera);
+      musketMesh = group;
+    }
+
+    // ---------- Game flow ----------
+    function startGame() {
+      startScreen.style.display = 'none';
+      gameRunning = true;
+      if (!isMobile) {
+        renderer.domElement.requestPointerLock();
+      }
+      showMsg('Держи строй! Зомби идут...', 2.5);
+    }
+
+    function resetGame() {
+      player.hp = PLAYER_HP;
+      player.kills = 0;
+      player.wave = 1;
+      player.velocity.set(0, 0, 0);
+      loaded = true;
+      reloading = false;
+      bayonetMode = false;
+      ads = false;
+      bayonetMesh.visible = false;
+      zombies.forEach(z => scene.remove(z.mesh));
+      zombies = [];
+      bullets = [];
+      zombiesThisWave = 0;
+      zombiesToSpawn = 6;
+      spawnTimer = 0;
+      camera.position.set(0, 1.6, 0);
+      yaw = 0; pitch = 0;
+      updateHUD();
+    }
+
+    function gameOver() {
+      gameRunning = false;
+      document.exitPointerLock?.();
+      document.getElementById('final-kills').textContent = player.kills;
+      document.getElementById('final-wave').textContent = player.wave;
+      gameoverEl.style.display = 'flex';
+    }
+
+    // ---------- Input ----------
+    function handleKey(e) {
+      if (e.code === 'KeyR') startReload();
+      if (e.code === 'KeyX' || e.code === 'KeyQ') toggleBayonet();
+      if (e.code === 'KeyF') toggleADS();
+    }
+
+    function onMouseDown(e) {
+      if (!gameRunning) return;
+      if (e.button === 0) {
+        if (bayonetMode) swingBayonet();
+        else shoot();
+      }
+      if (e.button === 2) toggleADS();
+    }
+    function onMouseUp(e) {}
+    function onMouseMove(e) {
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = ads ? 0.0012 : 0.0022;
+      yaw -= e.movementX * sens;
+      pitch -= e.movementY * sens;
+      pitch = Math.max(-1.4, Math.min(1.4, pitch));
+    }
+
+    // Mobile joysticks & buttons
+    function setupMobileControls() {
+      setupJoystick('joy-move', 'stick-move', (nx, ny) => {
+        moveInput.x = nx;
+        moveInput.z = ny;
+      });
+      setupJoystick('joy-look', 'stick-look', (nx, ny) => {
+        lookInput.x = nx;
+        lookInput.y = ny;
+      });
+
+      const shootBtn = document.getElementById('btn-shoot');
+      shootBtn.addEventListener('touchstart', e => { e.preventDefault(); shootHeld = true; if (bayonetMode) swingBayonet(); else shoot(); }, { passive: false });
+      shootBtn.addEventListener('touchend', () => { shootHeld = false; });
+
+      document.getElementById('btn-reload').addEventListener('touchstart', e => { e.preventDefault(); startReload(); }, { passive: false });
+      document.getElementById('btn-bayonet').addEventListener('touchstart', e => { e.preventDefault(); toggleBayonet(); }, { passive: false });
+      document.getElementById('btn-ads').addEventListener('touchstart', e => { e.preventDefault(); toggleADS(); }, { passive: false });
+    }
+
+    function setupJoystick(baseId, stickId, onMove) {
+      const base = document.getElementById(baseId);
+      const stick = document.getElementById(stickId);
+      let active = false;
+      let touchId = null;
+      const radius = 40;
+
+      function update(clientX, clientY) {
+        const rect = base.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const len = Math.hypot(dx, dy);
+        if (len > radius) { dx = dx / len * radius; dy = dy / len * radius; }
+        stick.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        onMove(dx / radius, dy / radius);
+      }
+      function end() {
+        active = false;
+        touchId = null;
+        stick.style.transform = 'translate(-50%, -50%)';
+        onMove(0, 0);
+      }
+
+      base.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        active = true;
+        touchId = t.identifier;
+        update(t.clientX, t.clientY);
+      }, { passive: false });
+      base.addEventListener('touchmove', e => {
+        e.preventDefault();
+        for (const t of e.changedTouches) {
+          if (t.identifier === touchId) update(t.clientX, t.clientY);
+        }
+      }, { passive: false });
+      base.addEventListener('touchend', e => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === touchId) end();
+        }
+      });
+      base.addEventListener('touchcancel', end);
+    }
+
+    // ---------- Actions ----------
+    function shoot() {
+      if (!gameRunning || reloading || !loaded || bayonetMode) return;
+      loaded = false;
+      updateHUD();
+
+      // Muzzle flash (simple light)
+      const flash = new THREE.PointLight(0xffaa44, 3, 8);
+      flash.position.set(0.2, -0.1, -1.2);
+      camera.add(flash);
+      setTimeout(() => camera.remove(flash), 60);
+
+      // Recoil
+      pitch -= 0.08;
+      musketMesh.rotation.x = -0.15;
+      setTimeout(() => { if (musketMesh) musketMesh.rotation.x = 0; }, 120);
+
+      // Raycast shot
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const origin = camera.getWorldPosition(new THREE.Vector3());
+      const ray = new THREE.Raycaster(origin, dir, 0, 80);
+      const meshes = zombies.map(z => z.mesh);
+      const hits = ray.intersectObjects(meshes, true);
+
+      if (hits.length > 0) {
+        // Find zombie
+        let obj = hits[0].object;
+        while (obj && !obj.userData.zombieId) obj = obj.parent;
+        if (obj && obj.userData.zombieId != null) {
+          const z = zombies.find(zz => zz.id === obj.userData.zombieId);
+          if (z) {
+            // Penetration: can hit multiple in a line
+            let remaining = 3; // simplified penetration
+            const sorted = hits.map(h => {
+              let o = h.object;
+              while (o && !o.userData.zombieId) o = o.parent;
+              return o ? zombies.find(zz => zz.id === o.userData.zombieId) : null;
+            }).filter(Boolean);
+            const unique = [...new Set(sorted)];
+            for (const target of unique) {
+              if (remaining <= 0) break;
+              damageZombie(target, MUSKET_DAMAGE);
+              remaining--;
+            }
+          }
+        }
+      }
+      showMsg('Выстрел!', 0.6);
+    }
+
+    function startReload() {
+      if (!gameRunning || reloading || loaded) return;
+      reloading = true;
+      reloadProgress = 0;
+      reloadWrap.style.display = 'block';
+      showMsg('Заряжаю мушкет...', 1.2);
+    }
+
+    function toggleBayonet() {
+      if (!gameRunning) return;
+      bayonetMode = !bayonetMode;
+      bayonetMesh.visible = bayonetMode;
+      if (bayonetMode) {
+        showMsg('Штык наготове', 1);
+        // Slightly forward pose
+        musketMesh.position.z = -0.55;
+      } else {
+        musketMesh.position.z = -0.4;
+        showMsg('Штык убран', 0.8);
+      }
+      updateHUD();
+    }
+
+    function swingBayonet() {
+      const now = performance.now();
+      if (now - lastBayonetSwing < 650) return;
+      lastBayonetSwing = now;
+      musketMesh.rotation.x = -0.4;
+      setTimeout(() => { if (musketMesh) musketMesh.rotation.x = 0; }, 200);
+
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const origin = camera.getWorldPosition(new THREE.Vector3());
+      const ray = new THREE.Raycaster(origin, dir, 0, 3.2);
+      const hits = ray.intersectObjects(zombies.map(z => z.mesh), true);
+      if (hits.length) {
+        let obj = hits[0].object;
+        while (obj && !obj.userData.zombieId) obj = obj.parent;
+        if (obj) {
+          const z = zombies.find(zz => zz.id === obj.userData.zombieId);
+          if (z) damageZombie(z, BAYONET_DAMAGE);
+        }
+      }
+    }
+
+    function toggleADS() {
+      ads = !ads;
+      camera.fov = ads ? 45 : 70;
+      camera.updateProjectionMatrix();
+      musketMesh.position.x = ads ? 0.08 : 0.25;
+      musketMesh.position.y = ads ? -0.18 : -0.25;
+    }
+
+    function showMsg(text, sec = 1.5) {
+      messageEl.textContent = text;
+      messageEl.classList.add('show');
+      clearTimeout(showMsg._t);
+      showMsg._t = setTimeout(() => messageEl.classList.remove('show'), sec * 1000);
+    }
+
+    // ---------- Zombies ----------
+    let nextZombieId = 1;
+    function spawnZombie() {
+      const geo = new THREE.CapsuleGeometry(0.35, 0.9, 4, 8);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4a5a3a });
+      const mesh = new THREE.Group();
+      const body = new THREE.Mesh(geo, mat);
+      body.castShadow = true;
+      mesh.add(body);
+      // Head
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshStandardMaterial({ color: 0x6a7a5a }));
+      head.position.y = 1.05;
+      mesh.add(head);
+      // Arms
+      const armMat = new THREE.MeshStandardMaterial({ color: 0x3a4a2a });
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 0.18), armMat);
+      armL.position.set(-0.45, 0.4, 0.1);
+      armL.rotation.z = 0.3;
+      mesh.add(armL);
+      const armR = armL.clone();
+      armR.position.x = 0.45;
+      armR.rotation.z = -0.3;
+      mesh.add(armR);
+
+      const a = Math.random() * Math.PI * 2;
+      const r = SPAWN_DIST + Math.random() * 8;
+      mesh.position.set(Math.cos(a) * r, 0.9, Math.sin(a) * r);
+      mesh.userData.zombieId = nextZombieId;
+      scene.add(mesh);
+
+      zombies.push({
+        id: nextZombieId++,
+        mesh,
+        hp: ZOMBIE_HP + player.wave * 8,
+        speed: ZOMBIE_SPEED_BASE + Math.random() * 0.4 + player.wave * 0.08,
+        attackCooldown: 0
+      });
+      zombiesThisWave++;
+    }
+
+    function damageZombie(z, dmg) {
+      z.hp -= dmg;
+      // Flash
+      z.mesh.children.forEach(c => {
+        if (c.material) {
+          c.material.emissive = new THREE.Color(0x440000);
+          setTimeout(() => { if (c.material) c.material.emissive.setHex(0); }, 80);
+        }
+      });
+      if (z.hp <= 0) {
+        scene.remove(z.mesh);
+        zombies = zombies.filter(zz => zz !== z);
+        player.kills++;
+        updateHUD();
+        // Wave complete?
+        if (zombies.length === 0 && zombiesThisWave >= zombiesToSpawn) {
+          player.wave++;
+          zombiesThisWave = 0;
+          zombiesToSpawn = 5 + player.wave * 3;
+          showMsg(`Волна ${player.wave}!`, 2);
+          updateHUD();
+        }
+      }
+    }
+
+    // ---------- Update loop ----------
+    function update(dt) {
+      if (!gameRunning) return;
+
+      // Look (mobile)
+      if (isMobile) {
+        const sens = ads ? 1.4 : 2.4;
+        yaw -= lookInput.x * sens * dt;
+        pitch -= lookInput.y * sens * dt;
+        pitch = Math.max(-1.4, Math.min(1.4, pitch));
+      }
+
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+
+      // Movement
+      const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      let mx = 0, mz = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+      if (isMobile) {
+        mx += moveInput.x;
+        mz += moveInput.z;
+      }
+      const len = Math.hypot(mx, mz);
+      if (len > 1) { mx /= len; mz /= len; }
+      const speed = ads ? PLAYER_SPEED * 0.55 : PLAYER_SPEED;
+      player.velocity.x = (forward.x * -mz + right.x * mx) * speed;
+      player.velocity.z = (forward.z * -mz + right.z * mx) * speed;
+
+      // Jump
+      if ((keys['Space']) && player.onGround) {
+        player.velocity.y = 6;
+        player.onGround = false;
+      }
+      player.velocity.y -= 18 * dt;
+      camera.position.x += player.velocity.x * dt;
+      camera.position.y += player.velocity.y * dt;
+      camera.position.z += player.velocity.z * dt;
+      if (camera.position.y < 1.6) {
+        camera.position.y = 1.6;
+        player.velocity.y = 0;
+        player.onGround = true;
+      }
+      // Keep in bounds
+      const lim = 55;
+      camera.position.x = Math.max(-lim, Math.min(lim, camera.position.x));
+      camera.position.z = Math.max(-lim, Math.min(lim, camera.position.z));
+
+      // Reload
+      if (reloading) {
+        reloadProgress += dt / RELOAD_TIME;
+        reloadBar.style.width = (reloadProgress * 100) + '%';
+        if (reloadProgress >= 1) {
+          reloading = false;
+          loaded = true;
+          reloadWrap.style.display = 'none';
+          reloadBar.style.width = '0%';
+          showMsg('Мушкет заряжен!', 1);
+          updateHUD();
+        }
+      }
+
+      // Spawn
+      spawnTimer -= dt;
+      if (spawnTimer <= 0 && zombiesThisWave < zombiesToSpawn) {
+        spawnZombie();
+        spawnTimer = Math.max(0.8, 2.2 - player.wave * 0.12);
+      }
+
+      // Zombies AI
+      const playerPos = camera.position.clone();
+      playerPos.y = 0;
+      for (const z of zombies) {
+        const pos = z.mesh.position.clone();
+        pos.y = 0;
+        const toPlayer = playerPos.clone().sub(pos);
+        const dist = toPlayer.length();
+        if (dist > 1.4) {
+          toPlayer.normalize();
+          z.mesh.position.x += toPlayer.x * z.speed * dt;
+          z.mesh.position.z += toPlayer.z * z.speed * dt;
+          z.mesh.lookAt(camera.position.x, z.mesh.position.y, camera.position.z);
+        } else {
+          // Attack
+          z.attackCooldown -= dt;
+          if (z.attackCooldown <= 0) {
+            z.attackCooldown = 1.1;
+            player.hp -= 12 + player.wave;
+            updateHUD();
+            showMsg('Тебя кусают!', 0.5);
+            if (player.hp <= 0) {
+              player.hp = 0;
+              gameOver();
+            }
+          }
+        }
+        // Bob
+        z.mesh.position.y = 0.9 + Math.sin(performance.now() * 0.008 + z.id) * 0.05;
+      }
+
+      // Continuous shoot on mobile hold (only if not bayonet)
+      if (shootHeld && !bayonetMode) {
+        // already fired on touchstart; no auto-fire for musket
+      }
+    }
+
+    function updateHUD() {
+      if (reloading) {
+        ammoEl.innerHTML = '<span class="empty">ЗАРЯДКА...</span>';
+      } else if (bayonetMode) {
+        ammoEl.textContent = '⚔ ШТЫК';
+      } else if (loaded) {
+        ammoEl.textContent = '● ЗАРЯЖЕН';
+      } else {
+        ammoEl.innerHTML = '<span class="empty">○ ПУСТО — R</span>';
+      }
+      killsEl.textContent = player.kills;
+      waveEl.textContent = player.wave;
+      hpEl.textContent = 'HP: ' + Math.max(0, Math.floor(player.hp));
+    }
+
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      update(dt);
+      renderer.render(scene, camera);
+    }
+
+    // Prevent context menu
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    init();
+  </script>
+</body>
+</html>
