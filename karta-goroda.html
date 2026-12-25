@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Карта выживших</title>
+<meta name="claude:search" content="Редактор карты города на русском в духе выживания среди зомби. Можно рисовать дороги, здания, лес и воду, выбирать цвет, ставить метки и подписи. Выглядит как старая бумажная карта с пометками маркером.">
+<link href="https://fonts.googleapis.com/css2?family=Neucha&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;--bg:#23241f;--btn:#3a3b33;--ink:#eee9d8;--accent:#d9b44a;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--ink);font:18px Neucha,system-ui,sans-serif;display:flex;flex-direction:column}
+#c{flex:1;min-height:0;width:100%;touch-action:none;display:block;background:#d8d2bc}
+.row{display:flex;gap:6px;padding:5px 8px;overflow-x:auto;flex:none;align-items:center}
+button,input{font:inherit;color:var(--ink);background:var(--btn);border:2px solid transparent;border-radius:6px}
+button{padding:5px 10px;white-space:nowrap;cursor:pointer}
+button.on{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid #fff}
+.sw{width:32px;height:32px;flex:none;padding:0}
+#custom{width:40px;height:32px;padding:0;flex:none}
+#text{flex:1;min-width:0;padding:5px 8px}
+#wrap{flex:1;min-height:0;position:relative}
+#wrap canvas{width:100%;height:100%}
+#legend{position:absolute;right:4px;top:4px;display:flex;flex-direction:column;gap:3px;max-height:calc(100% - 8px);overflow:auto}
+#legend button{display:flex;gap:5px;align-items:center;font-size:14px;padding:3px 6px;background:#23241fe6}
+#legend i{width:14px;height:14px;flex:none;border:1px solid #000}
+#legend.shut button:not(:first-child){display:none}
+#msg{position:absolute;left:6px;bottom:6px;max-width:80%;background:#23241fe6;padding:4px 8px;border-radius:6px;pointer-events:none}
+#sizer input{flex:1;min-width:0;padding:0;background:none}
+#sizer[hidden],#msg:empty,#marks[hidden],#colors[hidden],#custom[hidden]{display:none}
+#marks button{background:#d8d2bc;flex:none;width:40px;height:40px;padding:6px}
+#marks svg{width:100%;height:100%;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#shot{position:fixed;inset:0;background:#000e;padding:48px 12px;overflow:auto;z-index:5;text-align:center}
+#shot img{max-width:100%}
+</style>
+</head>
+<body>
+<div class="row"><input id="text" placeholder="Текст подписи или название" aria-label="Текст подписи"><button id="undo">↶ Назад</button><button id="clear">Очистить</button><button id="save">💾 Файл</button></div>
+<div id="wrap"><canvas id="c"></canvas><div id="legend"></div><div id="msg"></div></div>
+<div class="row" id="marks" hidden></div>
+<div class="row" id="sizer" hidden><span id="sname"></span><input type="range" id="range" aria-labelledby="sname"><span id="sval"></span></div>
+<div class="row" id="colors"><input type="color" id="custom" aria-label="Свой цвет здания" title="Свой цвет"></div>
+<div class="row" id="tools"></div>
+<script>
+const KEY='karta-v1';
+const TOOLS={move:['✋ Двигать','#000000'],edit:['🔧 Изменить','#000000'],house:['🏠 Здание','#e3c84e'],road:['🛣 Дорога','#8d8a80'],lane:['🚗 Малая дорога','#b5ad98'],street:['🪧 Улица','#1c1c1c'],forest:['🌲 Лес','#7f9a62'],water:['💧 Вода','#7fa9bd'],pen:['✏️ Маркер','#b3261e'],text:['🔤 Подпись','#1c1c1c'],mark:['📍 Знаки','#b3261e'],del:['🧽 Ластик','#000000']};
+const LEGEND=[['Жильё','#d99a5b'],['Торговля и еда','#e3c84e'],['Общественное','#9b78b5'],['Медицина','#e58ca0'],['Парки','#86ad62'],['Промзона','#9a968c']];
+const PENS=['#1c1c1c','#b3261e','#1f4fa8','#2e7031'];
+const ICONS={'✕':'M5 4L19 20M19 5L5 19','○':'M12 3c6 0 9 4 9 9s-4 9-9 9-9-4-9-9 3-9 10-8','✓':'M4 13l5 6L20 4','?':'M8 8c0-6 9-6 9-1 0 4-5 4-5 9M12 20v1','!':'M12 3v12M12 20v1','➜':'M3 12h17M13 5l7 7-7 7','☠':'M7 16c-6-4-4-13 5-13s11 9 5 13v4H7zM8 10h2M14 10h2M12 13v1M10 20v-3M14 20v-3','⌂':'M3 12l9-8 9 8M6 10v10h12V10M10 20v-6h4v6','✚':'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z','★':'M12 3l3 6 6 1-4 5 1 7-6-3-6 3 1-7-4-5 6-1z','⚑':'M6 22V3M6 4h13l-3 4 3 4H6','▲':'M2 20L12 4l10 16zM9 20l3-6 3 6','⛽':'M5 21V4h9v17M3 21h13M7 7h5v4H7zM14 9l4 2v7a1.5 1.5 0 003 0V9l-4-4','🔫':'M3 7h18v5h-9l-2 8H5l2-8H3zM12 12v3H9','🍖':'M6 5c0-3 12-3 12 0v14c0 3-12 3-12 0zM6 5c0 3 12 3 12 0M6 10h12M6 15h12','🔧':'M15 3a5 5 0 00-5 7l-7 7 4 4 7-7a5 5 0 007-6l-4 3-4-4z','🚗':'M3 17v-5l3-1 3-5h7l3 5 2 1v5zM6 12h12M7 17a2 2 0 004 0M14 17a2 2 0 004 0','📦':'M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9','💊':'M4 15L15 4c4-3 8 2 5 5L9 20c-4 3-8-2-5-5zM10 9l5 5','🧟':'M8 5a4 4 0 108 0 4 4 0 10-8 0M12 9l-1 7-4 6M11 16l4 2 1 4M12 11l8 1M11 13l8 2','🔥':'M12 22c-9-2-7-10-2-13 0 4 3 4 3 4-2-5 0-8 3-10-1 6 5 8 4 13-1 4-4 6-8 6z','🔒':'M5 11h14v10H5zM8 11V7c0-5 8-5 8 0v4M12 15v3'};
+function icon(o,ch){
+ const p=new Path2D(ICONS[ch]);
+ g.save();g.translate(o.x,o.y);g.scale(o.size/24,o.size/24);g.translate(-12,-12);
+ g.strokeStyle=o.c;g.lineCap=g.lineJoin='round';g.lineWidth=2;g.stroke(p);
+ g.globalAlpha=.45;g.translate(.7,-.5);g.lineWidth=1.1;g.stroke(p);g.restore();
+}
+let sym='✕',angle=0,sel=-1,orig;
+// мин, макс, по умолчанию
+const SIZE={road:[10,80,26],lane:[6,40,15],forest:[6,200,44],water:[6,200,50],pen:[1,40,4],mark:[10,120,30],text:[6,96,24],street:[6,60,18]};
+const size={};for(const k in SIZE)size[k]=SIZE[k][2];
+const HINT={edit:'Коснитесь здания, подписи или знака, затем перетащите.',street:'Напишите название сверху и коснитесь дороги.',mark:'Выберите знак и коснитесь карты.',lane:'Проведите от начала до конца.',move:'Двигайте пальцем. Двумя пальцами: масштаб.',house:'Растяните прямоугольник.',road:'Проведите от начала до конца.',text:'Введите текст сверху и коснитесь карты.',del:'Коснитесь того, что убрать.'};
+let items=[],hist=[],tool='house',draft=null,view={x:0,y:0,z:1},dragging=false,dragStart=null,dragOrig=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s){items=s.items||[];view=s.view||view;text.value=s.name||''}}catch(e){}
+let g=c.getContext('2d');
+let timer;const say=t=>{msg.textContent=t;clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',3500)};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({items,view}))}catch(e){}};
+const commit=next=>{sel=-1;hist.push(items);if(hist.length>60)hist.shift();items=next;save();draw()};
+function line(p,w,col){
+ g.strokeStyle=col;g.lineWidth=w;g.lineCap=g.lineJoin='round';
+ g.beginPath();g.moveTo(...p[0]);for(const q of p)g.lineTo(...q);g.stroke();
+}
+function label(s,x,y,size,col){
+ g.font=size+'px Neucha,sans-serif';g.textAlign='center';g.textBaseline='middle';
+ g.lineWidth=4;g.lineJoin='round';g.strokeStyle='#e4dfcbcc';g.strokeText(s,x,y);
+ g.fillStyle=col;g.fillText(s,x,y);
+}
+function one(o){
+ if(o.t==='house'){
+  g.save();g.translate(o.x+o.w/2,o.y+o.h/2);g.rotate((o.a||0)*Math.PI/180);
+  g.fillStyle=o.c;g.fillRect(-o.w/2,-o.h/2,o.w,o.h);
+  g.strokeStyle='#4a4436';g.lineWidth=Math.min(2,o.w/4,o.h/4);g.strokeRect(-o.w/2,-o.h/2,o.w,o.h);g.restore();
+ }else if(o.t==='forest')line(o.p,o.b||44,o.c);
+ else if(o.t==='water')line(o.p,o.b||50,o.c);
+ else if(o.t==='pen')line(o.p,o.b||4,o.c);
+ else if(o.t==='text')label(o.s,o.x,o.y,o.size,o.c);
+ else if(o.t==='street'){g.save();g.translate(o.x,o.y);g.rotate(o.a);label(o.s,0,0,o.size,o.c);g.restore()}
+ else if(o.t==='mark')icon(o,o.s);
+ else if(o.x!==undefined)icon(o,{x:'✕',skull:'☠',home:'⌂'}[o.t]);
+}
+function draw(){
+ const d=devicePixelRatio||1;
+ g.setTransform(d,0,0,d,0,0);
+ g.fillStyle='#d8d2bc';g.fillRect(0,0,c.clientWidth,c.clientHeight);
+ g.translate(view.x,view.y);g.scale(view.z,view.z);
+ const x0=-view.x/view.z,y0=-view.y/view.z,x1=x0+c.clientWidth/view.z,y1=y0+c.clientHeight/view.z;
+ g.lineWidth=1/view.z;g.strokeStyle='#0000001c';g.beginPath();
+ for(let x=Math.floor(x0/100)*100;x<x1;x+=100){g.moveTo(x,y0);g.lineTo(x,y1)}
+ for(let y=Math.floor(y0/100)*100;y<y1;y+=100){g.moveTo(x0,y);g.lineTo(x1,y)}
+ g.stroke();
+ paint(draft?[...items,draft]:items);
+ const o=items[sel];
+ if(o){
+  g.save();g.setLineDash([6/view.z,4/view.z]);g.lineWidth=2/view.z;g.strokeStyle='#b3261e';
+  if(o.t==='house'){g.translate(o.x+o.w/2,o.y+o.h/2);g.rotate((o.a||0)*Math.PI/180);g.strokeRect(-o.w/2-5,-o.h/2-5,o.w+10,o.h+10)}
+  else{g.beginPath();g.arc(o.x,o.y,o.size,0,7);g.stroke()}
+  g.restore();
+ }
+}
+function paint(all){
+ const of=(...t)=>all.filter(o=>t.includes(o.t));
+ of('water','forest').forEach(one);
+ g.setLineDash([9,9]);of('path').forEach(o=>line(o.p,5,o.c));g.setLineDash([]);
+ of('lane').forEach(o=>line(o.p,o.b||15,'#6b665a'));
+ of('road').forEach(o=>line(o.p,o.b||26,'#565248'));
+ of('lane').forEach(o=>line(o.p,(o.b||15)-4,o.c));
+ of('road').forEach(o=>line(o.p,(o.b||26)-5,o.c));
+ of('house').forEach(one);
+ of('pen').forEach(one);
+ of('x','skull','home','mark','street','text').forEach(one);
+}
+function resize(){const d=devicePixelRatio||1;c.width=c.clientWidth*d;c.height=c.clientHeight*d;draw()}
+function hit(o,x,y){
+ const r=14/view.z;
+ if(o.t==='house'){
+  const t=-(o.a||0)*Math.PI/180,dx=x-o.x-o.w/2,dy=y-o.y-o.h/2;
+  return Math.abs(dx*Math.cos(t)-dy*Math.sin(t))<o.w/2+r&&Math.abs(dx*Math.sin(t)+dy*Math.cos(t))<o.h/2+r;
+ }
+ if(o.p){
+  const w=r+(o.b||{road:26,lane:15,path:8,forest:44,water:50,pen:4}[o.t])/2;
+  return o.p.some((a,i)=>{const b=o.p[i+1]||a,dx=b[0]-a[0],dy=b[1]-a[1],k=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a[0]-k*dx,y-a[1]-k*dy)<w});
+ }
+ return Math.hypot(x-o.x,y-o.y)<o.size+r;
+}
+const pts=new Map();let start,last,pinch=false;
+const world=([x,y])=>[Math.round((x-view.x)/view.z),Math.round((y-view.y)/view.z)];
+const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+c.onpointerdown=e=>{
+ c.setPointerCapture(e.pointerId);pts.set(e.pointerId,pos(e));
+ if(pts.size>1){pinch=true;draft=null;dragging=false;draw();return}
+ last=pos(e);const[x,y]=start=world(last),col=TOOLS[tool][1];
+ if(tool==='edit'){
+  sel=items.findLastIndex(o=>(o.t==='house'||o.size)&&hit(o,x,y));
+  orig=items;
+  if(sel>=0){
+   dragging=true;
+   dragStart=[x,y];
+   dragOrig={...items[sel]};
+   if(dragOrig.p)dragOrig.p=dragOrig.p.map(q=>[...q]);
+  }else{
+   dragging=false;
+   say(HINT.edit);
+  }
+  ui();draw();
+  return;
+ }
+ if(tool==='house')draft={t:tool,c:col,x,y,w:0,h:0,a:angle};
+ else if(['road','lane','forest','water','pen'].includes(tool))draft={t:tool,c:col,b:size[tool],p:[[x,y],[x,y]]};
+ draw();
+};
+c.onpointermove=e=>{
+ if(!pts.has(e.pointerId))return;
+ const before=[...pts.values()];pts.set(e.pointerId,pos(e));const now=[...pts.values()];
+ if(now.length>1){
+  const mid=a=>[(a[0][0]+a[1][0])/2,(a[0][1]+a[1][1])/2],dist=a=>Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1])||1;
+  const m0=mid(before),m=mid(now),w=world(m0),z=Math.max(.03,Math.min(10,view.z*dist(now)/dist(before)));
+  view={z,x:m[0]-w[0]*z,y:m[1]-w[1]*z};
+ }else if(!pinch){
+  const p=pos(e);let[x,y]=world(p);
+  if(tool==='move'){view.x+=p[0]-last[0];view.y+=p[1]-last[1];last=p}
+  else if(tool==='edit'&&dragging&&sel>=0){
+   const dx=x-dragStart[0],dy=y-dragStart[1];
+   const o=items[sel];
+   if(o.t==='house'||o.x!==undefined){
+    items=items.map((q,i)=>i===sel?{...q,x:dragOrig.x+dx,y:dragOrig.y+dy}:q);
+   }
+   draw();
+   return;
+  }
+  else if(!draft)return;
+  else if(tool==='house')Object.assign(draft,{x:Math.min(x,start[0]),y:Math.min(y,start[1]),w:Math.abs(x-start[0]),h:Math.abs(y-start[1])});
+  else if(tool==='road'||tool==='lane'){
+   if(Math.abs(x-start[0])<Math.abs(y-start[1])*.15)x=start[0];
+   if(Math.abs(y-start[1])<Math.abs(x-start[0])*.15)y=start[1];
+   draft.p=[start,[x,y]];
+  }else draft.p.push([x,y]);
+ }
+ draw();
+};
+c.onpointerup=c.onpointercancel=e=>{
+ if(!pts.delete(e.pointerId))return;
+ if(pinch){if(!pts.size){pinch=false;save()}return}
+ const[x,y]=start,col=TOOLS[tool][1],d=draft;draft=null;
+ if(e.type==='pointercancel'){dragging=false;draw();return}
+ if(tool==='edit'){
+  if(dragging&&sel>=0&&items!==orig){
+   hist.push(orig);
+   if(hist.length>60)hist.shift();
+   orig=items;
+   save();
+  }
+  dragging=false;
+  ui();draw();
+  return;
+ }
+ if(d){
+  if(d.t==='house'){
+   if(d.w*view.z<6&&d.h*view.z<6)Object.assign(d,{x:x-20,y:y-15,w:40,h:30});
+   else{d.w=Math.max(d.w,1);d.h=Math.max(d.h,1)}
+  }
+  commit([...items,d]);
+ }else if(tool==='text'){
+  const s=text.value.trim();
+  if(!s){text.focus();text.placeholder='Сначала напишите текст здесь';return}
+  commit([...items,{t:'text',s,x,y,size:size.text/view.z,c:col}]);
+ }else if(tool==='mark')commit([...items,{t:'mark',s:sym,x,y,size:size.mark/view.z,c:col}]);
+ else if(tool==='street'){
+  const name=text.value.trim();
+  if(!name){say('Сначала напишите название улицы сверху.');text.focus();return}
+  const o=items.findLast(o=>['road','lane','path'].includes(o.t)&&hit(o,x,y));
+  if(!o)return say('Коснитесь дороги.');
+  let best;
+  o.p.slice(1).forEach((b,i)=>{
+   const a=o.p[i],dx=b[0]-a[0],dy=b[1]-a[1],k=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),q=[a[0]+k*dx,a[1]+k*dy],d=Math.hypot(x-q[0],y-q[1]);
+   if(!best||d<best.d)best={d,q,i};
+  });
+  const a=o.p[Math.max(0,best.i-4)],b=o.p[Math.min(o.p.length-1,best.i+5)];
+  let ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
+  if(ang>Math.PI/2)ang-=Math.PI;if(ang<-Math.PI/2)ang+=Math.PI;
+  commit([...items,{t:'street',s:name,x:best.q[0],y:best.q[1],a:ang,size:size.street/view.z,c:col}]);
+ }
+ else if(tool==='del'){
+  const i=items.findLastIndex(o=>hit(o,x,y));
+  if(i>=0)commit(items.filter((_,j)=>j!==i));
+ }else save();
+};
+function ui(){
+ [...tools.children].forEach(b=>b.classList.toggle('on',b.dataset.k===tool));
+ const house=tool==='house',set=house?LEGEND:['pen','mark','text'].includes(tool)?PENS.map(c=>['Ручка',c]):null;
+ colors.hidden=!set;custom.hidden=!house;
+ colors.querySelectorAll('.sw').forEach(b=>b.remove());
+ for(const[name,col]of set||[]){
+  const b=document.createElement('button');b.className='sw';b.style.background=col;b.setAttribute('aria-label',name);
+  b.classList.toggle('on',col===TOOLS[tool][1]);b.onclick=()=>{TOOLS[tool][1]=col;ui();if(house)say(name)};colors.insertBefore(b,custom);
+ }
+ if(house)custom.value=TOOLS.house[1];
+ marks.hidden=tool!=='mark';
+ slider();
+ [...marks.children].forEach(b=>{b.classList.toggle('on',b.dataset.m===sym);b.firstChild.style.stroke=TOOLS.mark[1]});
+}
+function slider(){
+ const o=items[sel],turn=tool==='house'||o?.t==='house';
+ sizer.hidden=!(turn||o||SIZE[tool]);
+ if(sizer.hidden)return;
+ const[min,max,v]=turn?[0,180,o?o.a||0:angle]:o?[4,Math.max(200,o.size),o.size]:[SIZE[tool][0],SIZE[tool][1],size[tool]];
+ sname.textContent=turn?'Поворот':'Размер';
+ range.min=min;range.max=max;range.value=v;sval.textContent=Math.round(v)+(turn?'°':'');
+}
+range.oninput=()=>{
+ const v=+range.value,o=items[sel];
+ sval.textContent=v+(sname.textContent==='Поворот'?'°':'');
+ if(o){items=items.map((q,i)=>i===sel?{...q,[q.t==='house'?'a':'size']:v}:q);draw()}
+ else if(tool==='house')angle=v;else size[tool]=v;
+};
+range.onchange=()=>{if(items[sel]&&items!==orig){hist.push(orig);orig=items;save()}};
+for(const k in TOOLS){
+ const b=document.createElement('button');b.textContent=TOOLS[k][0];b.dataset.k=k;
+ b.onclick=()=>{tool=k;sel=-1;ui();draw();if(HINT[k])say(HINT[k])};tools.append(b);
+}
+const head=document.createElement('button');head.textContent='☰ Легенда';head.onclick=()=>legend.classList.toggle('shut');legend.append(head);
+for(const[name,col]of LEGEND){
+ const b=document.createElement('button'),i=document.createElement('i');i.style.background=col;b.append(i,name);
+ b.onclick=()=>{tool='house';sel=-1;TOOLS.house[1]=col;ui();say('Здание: '+name)};legend.append(b);
+}
+for(const m in ICONS){
+ const b=document.createElement('button');b.dataset.m=m;b.setAttribute('aria-label','Метка '+m);
+ b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+ICONS[m]+'"/></svg>';b.onclick=()=>{sym=m;ui()};marks.append(b);
+}
+function picture(){
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+ const add=(x,y,m)=>{x0=Math.min(x0,x-m);y0=Math.min(y0,y-m);x1=Math.max(x1,x+m);y1=Math.max(y1,y+m)};
+ for(const o of items){
+  if(o.p)o.p.forEach(q=>add(q[0],q[1],30));
+  else if(o.t==='house')add(o.x+o.w/2,o.y+o.h/2,Math.hypot(o.w,o.h)/2);
+  else add(o.x,o.y,o.s?o.size*(o.s.length*.3+1):o.size);
+ }
+ const w=Math.max(x1-x0+60,460),h=y1-y0+60,k=Math.min(2,2400/Math.max(w,h));
+ const out=document.createElement('canvas');out.width=w*k;out.height=(h+80)*k;
+ const screen=g;g=out.getContext('2d');
+ g.scale(k,k);g.fillStyle='#d8d2bc';g.fillRect(0,0,w,h+80);
+ g.save();g.translate((x0+x1)/-2+w/2,30-y0);paint(items);g.restore();
+ g.fillStyle='#ebe6d4';g.fillRect(0,h,w,80);
+ g.font='18px Neucha,sans-serif';g.textAlign='left';g.textBaseline='middle';
+ LEGEND.forEach(([n,col],i)=>{const x=15+i%3*w/3,y=h+22+(i/3|0)*34;g.fillStyle=col;g.fillRect(x,y-9,18,18);g.fillStyle='#1c1c1c';g.fillText(n,x+25,y)});
+ g=screen;return out;
+}
+const dl=window.claude&&claude.use?claude.use('downloads'):Promise.resolve(null);
+document.getElementById('save').onclick=async()=>{
+ if(!items.length)return say('Сначала что-нибудь нарисуйте.');
+ const out=picture(),d=await dl;
+ if(d){
+  const data=await new Promise(res=>out.toBlob(res,'image/png'));
+  try{await d.save({filename:'karta-goroda.png',data});return}catch(e){}
+ }
+ const box=document.createElement('div'),img=new Image(),x=document.createElement('button');
+ box.id='shot';img.src=out.toDataURL();img.alt='Карта города';x.textContent='Закрыть';x.onclick=()=>box.remove();
+ box.append(x,document.createElement('br'),img,document.createElement('p'));
+ box.lastChild.textContent='Удерживайте картинку, чтобы сохранить её.';document.body.append(box);
+};
+custom.oninput=()=>{TOOLS.house[1]=custom.value;colors.querySelectorAll('.sw').forEach(b=>b.classList.remove('on'))};
+undo.onclick=()=>{if(hist.length){sel=-1;items=hist.pop();save();ui();draw()}};
+let armed;
+clear.onclick=()=>{
+ if(armed){clearTimeout(armed);armed=0;clear.textContent='Очистить';commit([]);return}
+ clear.textContent='Точно?';armed=setTimeout(()=>{armed=0;clear.textContent='Очистить'},3000);
+};
+new ResizeObserver(resize).observe(c);
+document.fonts&&document.fonts.load('20px Neucha','Карта').then(draw,()=>{});
+ui();
+</script>
+</body>
+</html>
